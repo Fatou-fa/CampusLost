@@ -6,6 +6,7 @@ import '../config/routes.dart';
 import '../models/message_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/message_provider.dart';
+import '../providers/messages_firebase_provider.dart';
 import '../theme/couleurs.dart';
 import '../utils/actions.dart';
 
@@ -47,16 +48,18 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   }
 
   void _marquerLus() {
-    final moi = ref.read(authProvider);
-    if (moi == null || !mounted) return;
-    ref.read(conversationsProvider.notifier).marquerLus(widget.conversationId, moi.id);
+    if (!mounted) return;
+    final c = ref.read(conversationParIdProvider(widget.conversationId));
+    if (c == null) return;
+    ref.read(messageRepositoryFirebaseProvider).markAsRead(c).ignore();
   }
 
   void _envoyer() {
     final texte = _saisie.text.trim();
-    final moi = ref.read(authProvider);
-    if (texte.isEmpty || moi == null) return;
-    ref.read(conversationsProvider.notifier).envoyer(widget.conversationId, moi.id, texte);
+    if (texte.isEmpty) return;
+    ref.read(messageRepositoryFirebaseProvider)
+        .sendMessage(widget.conversationId, texte)
+        .ignore();
     _saisie.clear();
   }
 
@@ -65,7 +68,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final c = ref.watch(conversationParIdProvider(widget.conversationId));
     final moi = ref.watch(authProvider);
     if (c == null || moi == null) {
-      return const Scaffold(body: Center(child: Text('Conversation introuvable')));
+      // La conversation arrive de Firestore : on patiente un instant
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     // Nouveaux messages reçus pendant que l'écran est ouvert : on les lit
@@ -287,7 +291,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   }
 
   Future<void> _menu(String choix, Conversation c, String moiId) async {
-    final conversations = ref.read(conversationsProvider.notifier);
+    final repo = ref.read(messageRepositoryFirebaseProvider);
     switch (choix) {
       case 'annonce':
         context.push(Routes.detail(c.annonceId));
@@ -305,9 +309,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           action: 'Bloquer',
           danger: true,
         );
-        if (ok) conversations.bloquer(c.id, moiId);
+        if (ok) await repo.blockConversation(c.id);
       case 'debloquer':
-        conversations.debloquer(c.id);
+        await repo.unblockConversation(c.id);
     }
   }
 }

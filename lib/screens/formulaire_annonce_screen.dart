@@ -5,8 +5,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../config/categories.dart';
 import '../models/annonce_model.dart';
+import '../providers/annonces_firebase_provider.dart';
 import '../providers/annonce_provider.dart';
 import '../providers/auth_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../theme/couleurs.dart';
 import '../utils/actions.dart';
 import '../widgets/champs_formulaire.dart';
@@ -180,47 +182,51 @@ class _FormulaireAnnonceScreenState
   void _publier() {
     if (!_formKey.currentState!.validate()) return;
 
-    final annonces = ref.read(annoncesProvider.notifier);
+    final repo = ref.read(annonceRepositoryFirebaseProvider);
     final auteur = ref.read(authProvider);
     final messager = ScaffoldMessenger.of(context);
 
     var description = _description.text.trim();
     if (_estTrouve) description += '$_marqueEmplacement$_emplacement.';
+    // Pas de photo : on montre l'image de la catégorie
+    final photo = _photo ?? Categories.imageDe(_categorie);
 
+    // Envoi vers Firestore (comme addIncident dans dakarconnect).
+    // On n'attend pas la fin : grâce au cache de Firestore, l'annonce
+    // apparaît tout de suite dans la liste.
     final ancienne = _ancienne;
-    final annonce = Annonce(
-      id: ancienne?.id ?? annonces.nouvelId(),
-      titre: _titre.text.trim(),
-      description: description,
-      type: _type,
-      statut: ancienne?.statut ?? 'active',
-      // Pas de photo : on montre l'image de la catégorie
-      photoUrl: _photo ?? Categories.imageDe(_categorie),
-      date: _date.text.trim(),
-      categorie: _categorie,
-      lieu: _lieu.text.trim(),
-      auteurId: ancienne?.auteurId ?? auteur?.id ?? '',
-      auteurNom: ancienne?.auteurNom ??
-          (auteur == null
-              ? 'Anonyme'
-              : '${majuscule(auteur.prenom)} ${auteur.nom.isEmpty ? '' : '${auteur.nom[0].toUpperCase()}.'}'.trim()),
-      auteurTelephone: ancienne?.auteurTelephone ?? auteur?.telephone ?? '',
-    );
-
-    // Envoi vers Firestore. On n'attend pas la fin : grâce au cache de
-    // Firestore, l'annonce apparaît tout de suite dans la liste.
-    final envoi =
-        _modification ? annonces.modifier(annonce) : annonces.ajouter(annonce);
+    final Future<void> envoi = ancienne != null
+        ? repo.updateAnnonce(
+            annonceId: ancienne.id,
+            titre: _titre.text,
+            description: description,
+            date: _date.text,
+            categorie: _categorie,
+            lieu: _lieu.text,
+            photo: photo,
+          )
+        : repo.addAnnonce(
+            titre: _titre.text,
+            description: description,
+            type: _type,
+            date: _date.text,
+            categorie: _categorie,
+            lieu: _lieu.text,
+            photo: photo,
+            auteurNom: auteur == null
+                ? 'Anonyme'
+                : '${majuscule(auteur.prenom)} ${auteur.nom.isEmpty ? '' : '${auteur.nom[0].toUpperCase()}.'}'.trim(),
+            auteurTelephone: auteur?.telephone ?? '',
+          );
 
     context.pop(); // retour à l'écran précédent
     messager.showSnackBar(SnackBar(
       content: Text(_modification ? 'Annonce modifiée' : 'Annonce publiée'),
     ));
     // Si l'envoi échoue (photo trop lourde, règles…), on prévient l'utilisateur
-    envoi.then((erreur) {
-      if (erreur != null) {
-        messager.showSnackBar(SnackBar(content: Text('Échec de l\'envoi : $erreur')));
-      }
+    envoi.catchError((Object e) {
+      messager.showSnackBar(SnackBar(
+          content: Text("Échec de l'envoi : ${AuthRepository.messageErreur(e)}")));
     });
   }
 

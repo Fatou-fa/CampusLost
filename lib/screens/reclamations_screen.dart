@@ -6,6 +6,8 @@ import '../config/routes.dart';
 import '../models/reclamation_model.dart';
 import '../providers/annonce_provider.dart';
 import '../providers/reclamation_provider.dart';
+import '../providers/reclamations_firebase_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../theme/couleurs.dart';
 import '../utils/actions.dart';
 
@@ -222,7 +224,7 @@ class _ReclamationsScreenState extends ConsumerState<ReclamationsScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${r.date} · ${r.annonceTitre}',
+                      '${r.dateTexte} · ${r.annonceTitre}',
                       style: const TextStyle(
                           fontSize: 12, color: Couleurs.texteDiscret),
                     ),
@@ -362,8 +364,9 @@ class _ReclamationsScreenState extends ConsumerState<ReclamationsScreen> {
   }
 
   Future<void> _accepter(Reclamation r) async {
-    final reclamations = ref.read(reclamationsProvider.notifier);
-    final annonces = ref.read(annoncesProvider.notifier);
+    final repo = ref.read(reclamationRepositoryFirebaseProvider);
+    // Règle : les autres demandes en attente sur cet objet seront refusées
+    final autres = autresDemandesEnAttente(ref.read(reclamationsProvider), r);
     final messager = ScaffoldMessenger.of(context);
     final ok = await confirmer(
       context,
@@ -374,15 +377,20 @@ class _ReclamationsScreenState extends ConsumerState<ReclamationsScreen> {
       action: 'Oui, accepter',
     );
     if (!ok) return;
-    reclamations.accepter(r.id);
-    annonces.marquerRestituee(r.annonceId);
-    messager.showSnackBar(SnackBar(
-      content: Text('Appelez ${r.demandeurNom} pour lui rendre l\'objet'),
-    ));
+    try {
+      // Une seule écriture groupée : demande acceptée, autres refusées,
+      // annonce rangée dans « Terminées »
+      await repo.acceptReclamation(r, autres);
+      messager.showSnackBar(SnackBar(
+        content: Text('Appelez ${r.demandeurNom} pour lui rendre l\'objet'),
+      ));
+    } catch (e) {
+      messager.showSnackBar(SnackBar(content: Text(AuthRepository.messageErreur(e))));
+    }
   }
 
   Future<void> _refuser(Reclamation r) async {
-    final reclamations = ref.read(reclamationsProvider.notifier);
+    final repo = ref.read(reclamationRepositoryFirebaseProvider);
     final ok = await confirmer(
       context,
       titre: 'Refuser cette demande ?',
@@ -390,6 +398,6 @@ class _ReclamationsScreenState extends ConsumerState<ReclamationsScreen> {
       action: 'Refuser',
       danger: true,
     );
-    if (ok) reclamations.refuser(r.id);
+    if (ok) await repo.refuseReclamation(r.id);
   }
 }

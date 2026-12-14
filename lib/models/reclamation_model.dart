@@ -1,32 +1,32 @@
-/// Une réclamation : une personne affirme qu'un objet trouvé lui appartient.
-/// Collection Firestore « reclamations ».
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// Une réclamation (« demande ») : une personne affirme qu'un objet trouvé
+/// lui appartient. Collection Firestore « reclamations ».
 class Reclamation {
   final String id;
-  final String message;       // message libre du demandeur
-  final String detail;        // détail que seul le propriétaire peut connaître
-  final String date;
-  final String statut;        // "en_attente", "acceptee" ou "refusee"
+  final String message;        // message libre du demandeur
+  final String detail;         // détail que seul le propriétaire peut connaître
+  final String statut;         // "en_attente", "acceptee" ou "refusee"
   final String annonceId;
   final String annonceTitre;
   final String proprietaireId; // auteur de l'annonce (celui qui répond)
-  final String demandeurId;    // la personne qui réclame
+  final String demandeurId;    // la personne qui réclame (champ « userId »)
   final String demandeurNom;
   final String demandeurTelephone;
-  final int creeLe;            // millisecondes, pour trier
+  final DateTime date;         // date d'envoi (champ « createdAt »)
 
-  Reclamation({
+  const Reclamation({
     required this.id,
     required this.message,
     this.detail = '',
-    required this.date,
     required this.statut,
     required this.annonceId,
     required this.annonceTitre,
-    this.proprietaireId = '',
+    required this.proprietaireId,
     required this.demandeurId,
     required this.demandeurNom,
     this.demandeurTelephone = '',
-    this.creeLe = 0,
+    required this.date,
   });
 
   /// Vrai si le trouveur n'a pas encore répondu.
@@ -34,55 +34,27 @@ class Reclamation {
   bool get estAcceptee => statut == 'acceptee';
   bool get estRefusee => statut == 'refusee';
 
-  /// Copie de la réclamation avec un autre statut.
-  Reclamation copieAvecStatut(String nouveauStatut) {
-    return Reclamation(
-      id: id,
-      message: message,
-      detail: detail,
-      date: date,
-      statut: nouveauStatut,
-      annonceId: annonceId,
-      annonceTitre: annonceTitre,
-      proprietaireId: proprietaireId,
-      demandeurId: demandeurId,
-      demandeurNom: demandeurNom,
-      demandeurTelephone: demandeurTelephone,
-      creeLe: creeLe,
-    );
+  /// Date lisible pour l'écran, ex. : « 24/11 à 09 h 47 ».
+  String get dateTexte {
+    String deux(int n) => n.toString().padLeft(2, '0');
+    return '${deux(date.day)}/${deux(date.month)} à ${deux(date.hour)} h ${deux(date.minute)}';
   }
 
-  factory Reclamation.depuisMap(String id, Map<String, dynamic> data) {
+  factory Reclamation.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data() ?? {};
+    final timestamp = d['createdAt'];
     return Reclamation(
-      id: id,
-      message: data['message'] as String? ?? '',
-      detail: data['detail'] as String? ?? '',
-      date: data['date'] as String? ?? '',
-      statut: data['statut'] as String? ?? 'en_attente',
-      annonceId: data['annonceId'] as String? ?? '',
-      annonceTitre: data['annonceTitre'] as String? ?? '',
-      proprietaireId: data['proprietaireId'] as String? ?? '',
-      demandeurId: data['demandeurId'] as String? ?? '',
-      demandeurNom: data['demandeurNom'] as String? ?? '',
-      demandeurTelephone: data['demandeurTelephone'] as String? ?? '',
-      creeLe: (data['creeLe'] as num?)?.toInt() ?? 0,
+      id: doc.id,
+      message: (d['message'] ?? '').toString(),
+      detail: (d['detail'] ?? '').toString(),
+      statut: (d['statut'] ?? 'en_attente').toString(),
+      annonceId: (d['annonceId'] ?? '').toString(),
+      annonceTitre: (d['annonceTitre'] ?? '').toString(),
+      proprietaireId: (d['proprietaireId'] ?? '').toString(),
+      demandeurId: (d['userId'] ?? '').toString(),
+      demandeurNom: (d['demandeurNom'] ?? '').toString(),
+      demandeurTelephone: (d['demandeurTelephone'] ?? '').toString(),
+      date: timestamp is Timestamp ? timestamp.toDate() : DateTime.now(),
     );
   }
-
-  /// « participants » sert aux règles de sécurité : seuls le demandeur et
-  /// le propriétaire de l'annonce peuvent lire la réclamation.
-  Map<String, dynamic> versMap() => {
-        'message': message,
-        'detail': detail,
-        'date': date,
-        'statut': statut,
-        'annonceId': annonceId,
-        'annonceTitre': annonceTitre,
-        'proprietaireId': proprietaireId,
-        'demandeurId': demandeurId,
-        'demandeurNom': demandeurNom,
-        'demandeurTelephone': demandeurTelephone,
-        'creeLe': creeLe,
-        'participants': [demandeurId, proprietaireId],
-      };
 }

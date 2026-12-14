@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../config/categories.dart';
 import '../config/routes.dart';
+import '../models/annonce_model.dart';
+import '../repositories/auth_repository.dart';
 import '../providers/annonce_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/message_provider.dart';
@@ -23,6 +25,7 @@ class AccueilScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // ref.watch : l'écran se redessine quand la liste, la recherche ou la
     // catégorie change
+    // AsyncValue : chargement, erreur ou données (comme dans dakarconnect)
     final resultats = ref.watch(resultatsProvider);
     final categorie = ref.watch(categorieProvider);
     final prenom = ref.watch(authProvider)?.prenom ?? '';
@@ -43,7 +46,7 @@ class AccueilScreen extends ConsumerWidget {
           _listeCategories(ref, categorie),
           const SizedBox(height: 24),
           _titreSection(categorie ?? 'Annonces récentes',
-              detail: '${resultats.length} annonces'),
+              detail: '${resultats.valueOrNull?.length ?? 0} annonces'),
           // Lien pour revenir à la liste globale quand un filtre est actif
           if (categorie != null)
             Align(
@@ -61,30 +64,57 @@ class AccueilScreen extends ConsumerWidget {
           const SizedBox(height: 12),
 
           // ---------- Liste des annonces ----------
-          if (resultats.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Text(
-                'Aucune annonce pour le moment.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Couleurs.texteDiscret),
-              ),
-            )
-          else
-            for (final annonce in resultats)
+          ...resultats.when(
+            data: (annonces) => _listeAnnonces(context, annonces),
+            loading: () => const [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                child: AnnonceCard(
-                  annonce: annonce,
-                  // Ouvre le détail en lui passant l'annonce choisie
-                  onTap: () => context.push(Routes.detail(annonce.id)),
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            ],
+            error: (e, _) => [
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'Impossible de charger les annonces.\n${AuthRepository.messageErreur(e)}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.red),
                 ),
               ),
+            ],
+          ),
           const SizedBox(height: 24),
         ],
       ),
 
     );
+  }
+
+  /// Les cartes des annonces, ou un message si la liste est vide.
+  List<Widget> _listeAnnonces(BuildContext context, List<Annonce> annonces) {
+    if (annonces.isEmpty) {
+      return const [
+        Padding(
+          padding: EdgeInsets.all(32),
+          child: Text(
+            'Aucune annonce pour le moment.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Couleurs.texteDiscret),
+          ),
+        ),
+      ];
+    }
+    return [
+      for (final annonce in annonces)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          child: AnnonceCard(
+            annonce: annonce,
+            // Ouvre le détail en lui passant l'annonce choisie
+            onTap: () => context.push(Routes.detail(annonce.id)),
+          ),
+        ),
+    ];
   }
 
   /// En-tête marron arrondi : logo, salutation, déconnexion et recherche.
@@ -143,8 +173,8 @@ class AccueilScreen extends ConsumerWidget {
                     isLabelVisible: messagesNonLus > 0,
                     label: Text('$messagesNonLus'),
                     backgroundColor: const Color(0xFFC8553D),
-                    child: const Icon(Icons.chat_bubble_outline,
-                        color: Colors.white, size: 26),
+                    // Bulle avec « … », comme l'emoji 💬 (voir en bas du fichier)
+                    child: const _IconeDiscussion(),
                   ),
                 ),
               ],
@@ -232,23 +262,31 @@ class AccueilScreen extends ConsumerWidget {
     // Modifier un StateProvider (dans un onTap) :
     //   ref.read(categorieProvider.notifier).state = nouvelle valeur
 
+    // 8 tuiles, 2 lignes de 4 : « Toutes » + les 7 catégories
+    final categories = Categories.liste;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Wrap(
-        spacing: 12, // espace horizontal entre deux catégories
-        runSpacing: 16, // espace vertical entre deux lignes
-        children: [
+      // LayoutBuilder : on connaît la largeur disponible, on en déduit
+      // la taille des tuiles pour que 4 tiennent sur une ligne, quel que
+      // soit le téléphone.
+      child: LayoutBuilder(builder: (context, contraintes) {
+        const espace = 10.0; // espace entre deux tuiles
+        final caseLargeur = (contraintes.maxWidth - 3 * espace) / 4;
+        final taille = caseLargeur < 72 ? caseLargeur : 72.0;
+
+        final tuiles = <Widget>[
           // Tuile « Toutes » : retire le filtre
           _tuile(
+            taille: taille,
             libelle: 'Toutes',
-            icone: const Icon(Icons.apps_rounded,
-                size: 40, color: Couleurs.marron),
+            icone: const Icon(Icons.apps_rounded, size: 34, color: Couleurs.marron),
             estChoisie: choisie == null,
             onTap: () => ref.read(categorieProvider.notifier).state = null,
           ),
-          // Une tuile par catégorie
-          for (final categorie in Categories.liste)
+          for (final categorie in categories)
             _tuile(
+              taille: taille,
               libelle: categorie[0],
               icone: Image.asset(categorie[1], fit: BoxFit.contain),
               estChoisie: categorie[0] == choisie,
@@ -256,14 +294,25 @@ class AccueilScreen extends ConsumerWidget {
               onTap: () => ref.read(categorieProvider.notifier).state =
                   categorie[0] == choisie ? null : categorie[0],
             ),
-        ],
-      ),
+        ];
+
+        return GridView.count(
+          crossAxisCount: 4, // 4 tuiles par ligne
+          shrinkWrap: true, // la grille prend juste la hauteur de ses tuiles
+          physics: const NeverScrollableScrollPhysics(), // c'est la page qui défile
+          padding: EdgeInsets.zero,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: espace,
+          // hauteur d'une case = carré + étiquette
+          childAspectRatio: caseLargeur / (taille + 26),
+          children: [for (final t in tuiles) Center(child: t)],
+        );
+      }),
     );
   }
 
-  /// Une tuile de catégorie : image dans un carré blanc arrondi et libellé.
-  /// La tuile choisie a un fond beige, une bordure marron et un texte gras.
   Widget _tuile({
+    required double taille,
     required String libelle,
     required Widget icone,
     required bool estChoisie,
@@ -272,16 +321,17 @@ class AccueilScreen extends ConsumerWidget {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 76,
+        width: taille,
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 76,
-              height: 76,
-              padding: const EdgeInsets.all(8),
+              width: taille,
+              height: taille,
+              padding: const EdgeInsets.all(7),
               decoration: BoxDecoration(
                 color: estChoisie ? Couleurs.beigeClair : Colors.white,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: estChoisie ? Couleurs.marron : Colors.transparent,
                   width: 2,
@@ -296,18 +346,46 @@ class AccueilScreen extends ConsumerWidget {
               ),
               child: icone,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               libelle,
               textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11,
                 color: Couleurs.texte,
                 fontWeight: estChoisie ? FontWeight.bold : FontWeight.normal,
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Icône « discussion » : une bulle blanche (pointe en bas à gauche)
+/// avec trois points, comme l'emoji 💬. Construite avec des icônes
+/// Material superposées (Stack), sans paquet supplémentaire.
+class _IconeDiscussion extends StatelessWidget {
+  const _IconeDiscussion();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 28,
+      height: 28,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(Icons.chat_bubble, size: 28, color: Colors.white),
+          // Les points, un peu au-dessus du centre (la pointe est en bas)
+          Padding(
+            padding: EdgeInsets.only(bottom: 3),
+            child: Icon(Icons.more_horiz, size: 20, color: Color(0xFF8A7D70)),
+          ),
+        ],
       ),
     );
   }

@@ -3,70 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/utilisateur_model.dart';
 import '../repositories/auth_repository.dart';
 
-/// Utilisateur trouvé au démarrage (dans main.dart, après Firebase.initializeApp).
-/// Il est fourni à Riverpod avec `overrideWithValue` dans le ProviderScope.
-final utilisateurInitialProvider = Provider<Utilisateur?>((ref) => null);
+// Les actions (connexion, inscription, déconnexion, profil) se font
+// directement sur le repository, comme dans dakarconnect :
+//   ref.read(authRepositoryProvider).signIn(email, motDePasse)
+// Ce fichier ne fait que lire le profil de l'utilisateur connecté.
 
-/// Utilisateur connecté (null = personne n'est connecté).
-///
-/// Lecture dans un écran :      ref.watch(authProvider)
-/// Appel d'une action :         ref.read(authProvider.notifier).connecter(...)
-final authProvider =
-    NotifierProvider<AuthNotifier, Utilisateur?>(AuthNotifier.new);
+/// Profil de l'utilisateur connecté, en temps réel (null = personne).
+final utilisateurProvider = StreamProvider<Utilisateur?>((ref) {
+  final user = ref.watch(authUserProvider).valueOrNull;
+  if (user == null) return Stream.value(null);
+  return ref.watch(authRepositoryProvider).watchProfil(user);
+});
 
-/// Les actions sur la session. Chaque action retourne null si tout s'est
-/// bien passé, sinon le message d'erreur à afficher.
-class AuthNotifier extends Notifier<Utilisateur?> {
-  AuthRepository get _repo => ref.read(authRepositoryProvider);
-
-  /// Valeur de départ : la session trouvée au lancement de l'application.
-  @override
-  Utilisateur? build() => ref.read(utilisateurInitialProvider);
-
-  Future<String?> inscrire({
-    required String nom,
-    required String prenom,
-    required String email,
-    required String telephone,
-    required String motDePasse,
-  }) {
-    return _executer(() => _repo.inscrire(
-          nom: nom,
-          prenom: prenom,
-          email: email,
-          telephone: telephone,
-          motDePasse: motDePasse,
-        ));
-  }
-
-  Future<String?> connecter(String email, String motDePasse) {
-    return _executer(() => _repo.connecter(email, motDePasse));
-  }
-
-  Future<String?> modifierProfil({
-    required String nom,
-    required String prenom,
-    required String telephone,
-  }) {
-    return _executer(() => _repo.modifierProfil(
-          nom: nom,
-          prenom: prenom,
-          telephone: telephone,
-        ));
-  }
-
-  Future<void> deconnecter() async {
-    await _repo.deconnecter();
-    state = null; // tous les écrans qui « watch » authProvider se redessinent
-  }
-
-  /// Lance une action ; en cas de succès, le nouvel utilisateur devient l'état.
-  Future<String?> _executer(Future<Utilisateur> Function() action) async {
-    try {
-      state = await action();
-      return null;
-    } catch (e) {
-      return e.toString().replaceFirst('Exception: ', '');
-    }
-  }
-}
+/// Raccourci pour les écrans : le profil, ou null pendant le chargement
+/// ou si personne n'est connecté.
+///   final moi = ref.watch(authProvider);
+final authProvider = Provider<Utilisateur?>(
+  (ref) => ref.watch(utilisateurProvider).valueOrNull,
+);

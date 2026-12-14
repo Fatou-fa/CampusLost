@@ -1,8 +1,11 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../providers/auth_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../screens/accueil_screen.dart';
 import '../screens/bienvenue_screen.dart';
 import '../screens/choix_type_screen.dart';
@@ -51,18 +54,34 @@ class Routes {
   static const _publiques = [bienvenue, connexion, inscription];
 }
 
-/// Le routeur de l'application, fourni par Riverpod pour pouvoir lire
-/// la session (authProvider) dans la redirection.
+// Le routeur doit réévaluer ses protections à chaque changement de session.
+// (Même mécanisme que dans dakarconnect.)
+class _AuthRefresh extends ChangeNotifier {
+  _AuthRefresh(Stream<User?> stream) {
+    _subscription = stream.listen((_) => notifyListeners());
+  }
+  late final StreamSubscription<User?> _subscription;
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
+  }
+}
+
+/// Le routeur de l'application, fourni par Riverpod.
 final routerProvider = Provider<GoRouter>((ref) {
-  final dejaConnecte = ref.read(authProvider) != null;
+  final auth = ref.read(authRepositoryProvider);
+  final refresh = _AuthRefresh(auth.authStateChanges);
 
-  return GoRouter(
-    initialLocation: dejaConnecte ? Routes.accueil : Routes.bienvenue,
+  final router = GoRouter(
+    initialLocation: auth.currentUser != null ? Routes.accueil : Routes.bienvenue,
+    refreshListenable: refresh,
 
-    // Protection des écrans : appelée avant chaque changement d'écran.
+    // Protection des écrans : appelée avant chaque changement d'écran
+    // et à chaque connexion / déconnexion.
     // Retourne une autre adresse pour rediriger, ou null pour laisser passer.
     redirect: (context, state) {
-      final connecte = ref.read(authProvider) != null;
+      final connecte = auth.currentUser != null;
       final pagePublique = Routes._publiques.contains(state.matchedLocation);
       if (!connecte && !pagePublique) return Routes.bienvenue;
       if (connecte && pagePublique) return Routes.accueil;
@@ -131,4 +150,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       body: Center(child: Text('Page introuvable : ${state.uri}')),
     ),
   );
+  ref.onDispose(() {
+    router.dispose();
+    refresh.dispose();
+  });
+  return router;
 });

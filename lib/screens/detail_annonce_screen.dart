@@ -6,8 +6,11 @@ import '../config/routes.dart';
 import '../models/annonce_model.dart';
 import '../models/reclamation_model.dart';
 import '../providers/annonce_provider.dart';
+import '../providers/annonces_firebase_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/reclamation_provider.dart';
+import '../providers/reclamations_firebase_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../theme/couleurs.dart';
 import '../utils/actions.dart';
 import '../widgets/champs_formulaire.dart';
@@ -333,7 +336,7 @@ class DetailAnnonceScreen extends ConsumerWidget {
 
   Future<void> _marquerRestituee(
       BuildContext context, WidgetRef ref, Annonce a) async {
-    final annonces = ref.read(annoncesProvider.notifier);
+    final repo = ref.read(annonceRepositoryFirebaseProvider);
     final messager = ScaffoldMessenger.of(context);
     final ok = await confirmer(
       context,
@@ -345,9 +348,13 @@ class DetailAnnonceScreen extends ConsumerWidget {
       action: 'Confirmer',
     );
     if (!ok) return;
-    annonces.marquerRestituee(a.id);
-    messager.showSnackBar(
-        const SnackBar(content: Text('Bravo ! Annonce rangée dans « Terminées »')));
+    try {
+      await repo.markAsRestituee(a.id);
+      messager.showSnackBar(
+          const SnackBar(content: Text('Bravo ! Annonce rangée dans « Terminées »')));
+    } catch (e) {
+      messager.showSnackBar(SnackBar(content: Text(AuthRepository.messageErreur(e))));
+    }
   }
 
   /// Ouvre la feuille « C'est à moi » (message + détail de preuve).
@@ -572,11 +579,8 @@ class _FeuilleReclamationState extends ConsumerState<_FeuilleReclamation> {
     final moi = ref.read(authProvider);
     if (moi == null) return;
 
-    ref.read(reclamationsProvider.notifier).reclamer(
-          annonceId: widget.annonce.id,
-          annonceTitre: widget.annonce.titre,
-          proprietaireId: widget.annonce.auteurId,
-          demandeurId: moi.id,
+    ref.read(reclamationRepositoryFirebaseProvider).addReclamation(
+          annonce: widget.annonce,
           demandeurNom: '${majuscule(moi.prenom)} ${moi.nom.isEmpty ? '' : '${moi.nom[0].toUpperCase()}.'}'.trim(),
           demandeurTelephone: moi.telephone,
           message: _message.text.trim(),

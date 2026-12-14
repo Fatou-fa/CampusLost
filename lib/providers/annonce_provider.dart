@@ -1,73 +1,11 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/annonce_model.dart';
-import '../repositories/annonce_repository.dart';
+import 'annonces_firebase_provider.dart';
 import 'auth_provider.dart';
 
-/// Toutes les annonces, synchronisées avec Firestore en temps réel.
-///
-/// Lecture :  ref.watch(annoncesProvider)   → la liste des annonces
-/// Action :   ref.read(annoncesProvider.notifier).ajouter(annonce)
-///
-/// Les actions écrivent dans Firestore ; Firestore renvoie alors la
-/// nouvelle liste par le flux, et les écrans se redessinent. Grâce au
-/// cache de Firestore, le changement apparaît tout de suite, même hors ligne.
-final annoncesProvider =
-    NotifierProvider<AnnoncesNotifier, List<Annonce>>(AnnoncesNotifier.new);
-
-class AnnoncesNotifier extends Notifier<List<Annonce>> {
-  AnnonceRepository get _repo => ref.read(annonceRepositoryProvider);
-
-  @override
-  List<Annonce> build() {
-    // Les règles Firestore demandent d'être connecté pour lire les annonces.
-    // ref.watch : à la connexion / déconnexion, build() est relancé.
-    final moi = ref.watch(authProvider);
-    if (moi == null) return [];
-
-    final repo = ref.watch(annonceRepositoryProvider);
-    repo.ajouterExemplesSiVide().catchError(_journal);
-
-    // Écoute du flux Firestore : chaque nouvelle liste remplace l'état
-    final abonnement = repo.ecouter().listen(
-          (liste) => state = liste,
-          onError: _journal,
-        );
-    ref.onDispose(abonnement.cancel); // on arrête d'écouter quand c'est fini
-    return [];
-  }
-
-  /// Nouvel id pour une annonce, avant de l'envoyer.
-  String nouvelId() => _repo.nouvelId();
-
-  // Chaque action retourne null si tout va bien, sinon un message d'erreur.
-
-  /// Publie une annonce.
-  Future<String?> ajouter(Annonce annonce) => _essayer(() => _repo.ajouter(annonce));
-
-  /// Enregistre une annonce modifiée (même id).
-  Future<String?> modifier(Annonce annonce) => _essayer(() => _repo.modifier(annonce));
-
-  /// L'objet a été rendu : l'annonce passe dans « Restituées ».
-  Future<String?> marquerRestituee(String id) =>
-      _essayer(() => _repo.changerStatut(id, 'restitue'));
-
-  Future<String?> supprimer(String id) => _essayer(() => _repo.supprimer(id));
-
-  Future<String?> _essayer(Future<void> Function() action) async {
-    try {
-      await action();
-      return null;
-    } catch (e) {
-      _journal(e);
-      return e.toString().replaceFirst('Exception: ', '');
-    }
-  }
-
-  /// Affiche l'erreur dans la console de débogage.
-  static void _journal(Object e) => debugPrint('CampusLost / annonces : $e');
-}
+// Providers « calculés » à partir de annoncesFirebaseProvider.
+// Ils ne parlent pas à Firebase : ils filtrent la liste reçue.
 
 /// Texte tapé dans la barre de recherche de l'accueil.
 final rechercheProvider = StateProvider<String>((ref) => '');
@@ -75,33 +13,36 @@ final rechercheProvider = StateProvider<String>((ref) => '');
 /// Catégorie choisie sur l'accueil (null = toutes les catégories).
 final categorieProvider = StateProvider<String?>((ref) => null);
 
-/// Annonces de l'accueil : calculées à partir des trois providers ci-dessus.
-/// Actives (pas restituées), qui correspondent à la recherche (titre, lieu ou
-/// catégorie) et à la catégorie choisie. Recalculées automatiquement dès
-/// que l'un des trois change.
-final resultatsProvider = Provider<List<Annonce>>((ref) {
-  final annonces = ref.watch(annoncesProvider);
+/// Annonces de l'accueil : actives (pas restituées), qui correspondent à la
+/// recherche (titre, lieu ou catégorie) et à la catégorie choisie.
+/// whenData : on garde l'état chargement / erreur, on filtre les données.
+final resultatsProvider = Provider<AsyncValue<List<Annonce>>>((ref) {
   final texte = ref.watch(rechercheProvider).toLowerCase();
   final categorie = ref.watch(categorieProvider);
 
-  return annonces
+  return ref.watch(annoncesFirebaseProvider).whenData((annonces) => annonces
       .where((a) => !a.estRestituee)
       .where((a) =>
           a.titre.toLowerCase().contains(texte) ||
           a.lieu.toLowerCase().contains(texte) ||
           a.categorie.toLowerCase().contains(texte))
       .where((a) => categorie == null || a.categorie == categorie)
-      .toList();
+      .toList());
 });
+
+/// Toutes les annonces reçues (liste vide pendant le chargement).
+final annoncesProvider = Provider<List<Annonce>>(
+  (ref) => ref.watch(annoncesFirebaseProvider).valueOrNull ?? const [],
+);
 
 /// Annonces publiées par l'utilisateur connecté (onglet « Mes annonces »).
 final mesAnnoncesProvider = Provider<List<Annonce>>((ref) {
   final moi = ref.watch(authProvider);
-  if (moi == null) return [];
+  if (moi == null) return const [];
   return ref.watch(annoncesProvider).where((a) => a.auteurId == moi.id).toList();
 });
 
-/// Une annonce à partir de son id (null si elle a été supprimée).
+/// Une annonce à partir de son id (null si elle n'existe pas ou plus).
 /// « family » : un provider qui prend un paramètre → annonceParIdProvider(id).
 final annonceParIdProvider = Provider.family<Annonce?, String>((ref, id) {
   for (final a in ref.watch(annoncesProvider)) {

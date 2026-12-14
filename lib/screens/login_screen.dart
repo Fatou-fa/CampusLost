@@ -1,5 +1,5 @@
 import 'package:campuslost/config/routes.dart';
-import 'package:campuslost/providers/auth_provider.dart';
+import 'package:campuslost/repositories/auth_repository.dart';
 import 'package:campuslost/theme/couleurs.dart';
 import 'package:campuslost/widgets/bouton_retour.dart';
 import 'package:flutter/material.dart';
@@ -30,16 +30,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _seConnecter() async {
     if (!formKey.currentState!.validate()) return;
 
-    final erreur =
-        await ref.read(authProvider.notifier).connecter(email.text, password.text);
-    if (!mounted) return;
-
-    if (erreur == null) {
+    // Comme dans dakarconnect : l'écran appelle directement le repository
+    final repo = ref.read(authRepositoryProvider);
+    try {
+      await repo.signIn(email.text, password.text);
+      if (!mounted) return;
       // go : pile vidée : le retour ne ramène pas à la connexion
       context.go(Routes.accueil);
-    } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(erreur)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AuthRepository.messageErreur(e))));
     }
   }
 

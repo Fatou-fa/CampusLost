@@ -5,7 +5,10 @@ import 'package:go_router/go_router.dart';
 import '../config/routes.dart';
 import '../models/annonce_model.dart';
 import '../providers/annonce_provider.dart';
+import '../providers/annonces_firebase_provider.dart';
 import '../providers/reclamation_provider.dart';
+import '../providers/reclamations_firebase_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../theme/couleurs.dart';
 import '../utils/actions.dart';
 import '../widgets/photo_annonce.dart';
@@ -326,7 +329,7 @@ class _MesAnnoncesScreenState extends ConsumerState<MesAnnoncesScreen> {
   }
 
   Future<void> _marquerRestituee(Annonce annonce) async {
-    final annonces = ref.read(annoncesProvider.notifier);
+    final repo = ref.read(annonceRepositoryFirebaseProvider);
     final messager = ScaffoldMessenger.of(context);
     final ok = await confirmer(
       context,
@@ -338,15 +341,24 @@ class _MesAnnoncesScreenState extends ConsumerState<MesAnnoncesScreen> {
       action: 'Confirmer',
     );
     if (!ok) return;
-    annonces.marquerRestituee(annonce.id);
-    messager.showSnackBar(
-      const SnackBar(content: Text('Bravo ! Annonce rangée dans « Terminées »')),
-    );
+    try {
+      await repo.markAsRestituee(annonce.id);
+      messager.showSnackBar(
+        const SnackBar(content: Text('Bravo ! Annonce rangée dans « Terminées »')),
+      );
+    } catch (e) {
+      messager.showSnackBar(SnackBar(content: Text(AuthRepository.messageErreur(e))));
+    }
   }
 
   Future<void> _supprimer(Annonce annonce) async {
-    final annonces = ref.read(annoncesProvider.notifier);
-    final reclamations = ref.read(reclamationsProvider.notifier);
+    final repo = ref.read(annonceRepositoryFirebaseProvider);
+    final repoDemandes = ref.read(reclamationRepositoryFirebaseProvider);
+    // id des demandes liées à cette annonce (lues avant l'attente)
+    final demandes = [
+      for (final r in ref.read(reclamationsProvider))
+        if (r.annonceId == annonce.id) r.id
+    ];
     final messager = ScaffoldMessenger.of(context);
     final ok = await confirmer(
       context,
@@ -356,8 +368,12 @@ class _MesAnnoncesScreenState extends ConsumerState<MesAnnoncesScreen> {
       danger: true,
     );
     if (!ok) return;
-    annonces.supprimer(annonce.id);
-    reclamations.supprimerPourAnnonce(annonce.id);
-    messager.showSnackBar(const SnackBar(content: Text('Annonce supprimée')));
+    try {
+      await repoDemandes.deleteReclamations(demandes);
+      await repo.deleteAnnonce(annonce.id);
+      messager.showSnackBar(const SnackBar(content: Text('Annonce supprimée')));
+    } catch (e) {
+      messager.showSnackBar(SnackBar(content: Text(AuthRepository.messageErreur(e))));
+    }
   }
 }

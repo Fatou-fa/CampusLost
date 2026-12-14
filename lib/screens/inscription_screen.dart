@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../config/routes.dart';
-import '../providers/auth_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../theme/couleurs.dart';
 import '../widgets/bouton_retour.dart';
 import '../widgets/champs_formulaire.dart';
@@ -49,13 +49,19 @@ class _InscriptionScreenState extends ConsumerState<InscriptionScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _enCours = true);
-    final erreur = await ref.read(authProvider.notifier).inscrire(
-      nom: _nom.text.trim(),
-      prenom: _prenom.text.trim(),
-      email: _email.text.trim(),
-      telephone: _telephone.text.trim(),
-      motDePasse: _motDePasse.text,
-    );
+    final repo = ref.read(authRepositoryProvider);
+    String? erreur;
+    try {
+      await repo.signUp(
+        email: _email.text.trim(),
+        password: _motDePasse.text,
+        prenom: _prenom.text.trim(),
+        nom: _nom.text.trim(),
+        telephone: _telephone.text.trim(),
+      );
+    } catch (e) {
+      erreur = AuthRepository.messageErreur(e);
+    }
     if (!mounted) return; // l'écran a pu être fermé pendant l'attente
     setState(() => _enCours = false);
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../theme/couleurs.dart';
 import '../widgets/champs_formulaire.dart';
 
@@ -44,11 +45,17 @@ class _ModifierProfilScreenState extends ConsumerState<ModifierProfilScreen> {
   Future<void> _enregistrer() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _enCours = true);
-    final erreur = await ref.read(authProvider.notifier).modifierProfil(
-      nom: _nom.text.trim(),
-      prenom: _prenom.text.trim(),
-      telephone: _telephone.text.replaceAll(' ', ''),
-    );
+    final repo = ref.read(authRepositoryProvider);
+    String? erreur;
+    try {
+      await repo.updateProfil(
+        prenom: _prenom.text.trim(),
+        nom: _nom.text.trim(),
+        telephone: _telephone.text.replaceAll(' ', ''),
+      );
+    } catch (e) {
+      erreur = AuthRepository.messageErreur(e);
+    }
     if (!mounted) return;
     setState(() => _enCours = false);
     final messager = ScaffoldMessenger.of(context);

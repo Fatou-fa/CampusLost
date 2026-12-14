@@ -17,20 +17,20 @@ service cloud.firestore {
     }
 
     // Annonces : tout le monde (connecté) les voit ; seul l'auteur les modifie.
-    // Les annonces d'exemple (auteur « exemple-… ») peuvent être créées une fois.
+    // Les annonces d'exemple (userId « exemple-… ») peuvent être créées une fois.
     match /annonces/{id} {
       allow read: if connecte();
       allow create: if connecte()
-        && (request.resource.data.auteurId == moi()
-            || request.resource.data.auteurId.matches('exemple-.*'));
-      allow update, delete: if connecte() && resource.data.auteurId == moi();
+        && (request.resource.data.userId == moi()
+            || request.resource.data.userId.matches('exemple-.*'));
+      allow update, delete: if connecte() && resource.data.userId == moi();
     }
 
     // Réclamations : visibles seulement par le demandeur et le propriétaire.
     // Le détail secret ne doit pas être lu par les autres étudiants.
     match /reclamations/{id} {
       allow read: if connecte() && moi() in resource.data.participants;
-      allow create: if connecte() && request.resource.data.demandeurId == moi();
+      allow create: if connecte() && request.resource.data.userId == moi();
       allow update, delete: if connecte() && resource.data.proprietaireId == moi();
     }
 
@@ -43,7 +43,7 @@ service cloud.firestore {
 
     // Signalements : on peut en envoyer, seule l'équipe les lit (console)
     match /signalements/{id} {
-      allow create: if connecte() && request.resource.data.auteurId == moi();
+      allow create: if connecte() && request.resource.data.userId == moi();
     }
   }
 }

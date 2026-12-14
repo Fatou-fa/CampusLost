@@ -1,4 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 /// Un message écrit dans une conversation.
+/// Les messages sont rangés dans une liste à l'intérieur du document de la
+/// conversation (champ « messages »).
 class Message {
   final String id;
   final String auteurId;
@@ -6,7 +10,7 @@ class Message {
   final DateTime heure;
   final bool lu; // vrai quand le destinataire a ouvert la conversation
 
-  Message({
+  const Message({
     required this.id,
     required this.auteurId,
     required this.texte,
@@ -14,23 +18,21 @@ class Message {
     this.lu = false,
   });
 
-  Message copieLue() =>
-      Message(id: id, auteurId: auteurId, texte: texte, heure: heure, lu: true);
-
-  factory Message.depuisMap(Map<String, dynamic> data) {
+  factory Message.fromMap(Map<String, dynamic> d) {
     return Message(
-      id: data['id'] as String? ?? '',
-      auteurId: data['auteurId'] as String? ?? '',
-      texte: data['texte'] as String? ?? '',
-      heure: DateTime.fromMillisecondsSinceEpoch(
-          (data['heure'] as num?)?.toInt() ?? 0),
-      lu: data['lu'] as bool? ?? false,
+      id: (d['id'] ?? '').toString(),
+      auteurId: (d['userId'] ?? '').toString(),
+      texte: (d['texte'] ?? '').toString(),
+      // Dans une liste, Firestore n'accepte pas l'heure du serveur :
+      // on range l'heure du téléphone en millisecondes.
+      heure: DateTime.fromMillisecondsSinceEpoch((d['heure'] as num?)?.toInt() ?? 0),
+      lu: d['lu'] == true,
     );
   }
 
-  Map<String, dynamic> versMap() => {
+  Map<String, dynamic> toMap() => {
         'id': id,
-        'auteurId': auteurId,
+        'userId': auteurId,
         'texte': texte,
         'heure': heure.millisecondsSinceEpoch,
         'lu': lu,
@@ -38,8 +40,7 @@ class Message {
 }
 
 /// Une conversation entre deux étudiants, toujours au sujet d'une annonce.
-/// Collection Firestore « conversations » ; les messages sont rangés dans
-/// une liste à l'intérieur du document.
+/// Collection Firestore « conversations ».
 ///
 /// Le « propriétaire » est la personne qui a publié l'annonce, le
 /// « visiteur » celle qui lui écrit. Les numéros de téléphone restent
@@ -59,9 +60,9 @@ class Conversation {
   final String visiteurTelephone;
 
   final List<Message> messages; // du plus ancien au plus récent
-  final String? bloqueePar;     // id de celui qui a bloqué, ou null
+  final String? bloqueePar;     // uid de celui qui a bloqué, ou null
 
-  Conversation({
+  const Conversation({
     required this.id,
     required this.annonceId,
     required this.annonceTitre,
@@ -96,62 +97,24 @@ class Conversation {
 
   Message? get dernier => messages.isEmpty ? null : messages.last;
 
-  /// Copie avec d'autres messages ou un autre blocage.
-  /// [debloquer] remet bloqueePar à null.
-  Conversation copie({
-    List<Message>? messages,
-    String? bloqueePar,
-    bool debloquer = false,
-  }) {
+  factory Conversation.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data() ?? {};
+    final bruts = (d['messages'] as List<dynamic>?) ?? const [];
     return Conversation(
-      id: id,
-      annonceId: annonceId,
-      annonceTitre: annonceTitre,
-      annoncePhoto: annoncePhoto,
-      proprietaireId: proprietaireId,
-      proprietaireNom: proprietaireNom,
-      proprietaireTelephone: proprietaireTelephone,
-      visiteurId: visiteurId,
-      visiteurNom: visiteurNom,
-      visiteurTelephone: visiteurTelephone,
-      messages: messages ?? this.messages,
-      bloqueePar: debloquer ? null : (bloqueePar ?? this.bloqueePar),
-    );
-  }
-
-  factory Conversation.depuisMap(String id, Map<String, dynamic> data) {
-    final bruts = (data['messages'] as List<dynamic>?) ?? const [];
-    return Conversation(
-      id: id,
-      annonceId: data['annonceId'] as String? ?? '',
-      annonceTitre: data['annonceTitre'] as String? ?? '',
-      annoncePhoto: data['annoncePhoto'] as String?,
-      proprietaireId: data['proprietaireId'] as String? ?? '',
-      proprietaireNom: data['proprietaireNom'] as String? ?? '',
-      proprietaireTelephone: data['proprietaireTelephone'] as String? ?? '',
-      visiteurId: data['visiteurId'] as String? ?? '',
-      visiteurNom: data['visiteurNom'] as String? ?? '',
-      visiteurTelephone: data['visiteurTelephone'] as String? ?? '',
+      id: doc.id,
+      annonceId: (d['annonceId'] ?? '').toString(),
+      annonceTitre: (d['annonceTitre'] ?? '').toString(),
+      annoncePhoto: d['annoncePhoto']?.toString(),
+      proprietaireId: (d['proprietaireId'] ?? '').toString(),
+      proprietaireNom: (d['proprietaireNom'] ?? '').toString(),
+      proprietaireTelephone: (d['proprietaireTelephone'] ?? '').toString(),
+      visiteurId: (d['visiteurId'] ?? '').toString(),
+      visiteurNom: (d['visiteurNom'] ?? '').toString(),
+      visiteurTelephone: (d['visiteurTelephone'] ?? '').toString(),
       messages: [
-        for (final m in bruts) Message.depuisMap(Map<String, dynamic>.from(m as Map)),
+        for (final m in bruts) Message.fromMap(Map<String, dynamic>.from(m as Map)),
       ],
-      bloqueePar: data['bloqueePar'] as String?,
+      bloqueePar: d['bloqueePar']?.toString(),
     );
   }
-
-  /// En-tête de la conversation (sans les messages).
-  /// « participants » sert à la requête « mes conversations » et aux
-  /// règles de sécurité.
-  Map<String, dynamic> enteteVersMap() => {
-        'annonceId': annonceId,
-        'annonceTitre': annonceTitre,
-        'annoncePhoto': annoncePhoto,
-        'proprietaireId': proprietaireId,
-        'proprietaireNom': proprietaireNom,
-        'proprietaireTelephone': proprietaireTelephone,
-        'visiteurId': visiteurId,
-        'visiteurNom': visiteurNom,
-        'visiteurTelephone': visiteurTelephone,
-        'participants': [proprietaireId, visiteurId],
-      };
 }

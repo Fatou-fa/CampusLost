@@ -6,7 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/routes.dart';
 import '../models/annonce_model.dart';
 import '../providers/auth_provider.dart';
-import '../providers/message_provider.dart';
+import '../models/signalement_model.dart';
+import '../providers/messages_firebase_provider.dart';
+import '../repositories/auth_repository.dart';
 import '../theme/couleurs.dart';
 
 /// Petites actions réutilisées par plusieurs écrans.
@@ -83,7 +85,7 @@ void ecrireA(
           '${moi.nom.isEmpty ? '' : '${moi.nom[0].toUpperCase()}.'}'
       .trim();
 
-  final id = ref.read(conversationsProvider.notifier).ouvrir(
+  final id = ref.read(messageRepositoryFirebaseProvider).openConversation(
         annonceId: annonce.id,
         annonceTitre: annonce.titre,
         annoncePhoto: annonce.photoUrl,
@@ -130,15 +132,16 @@ Future<void> signaler(
   );
   if (motif == null || moi == null) return;
 
-  ref.read(signalementsProvider.notifier).signaler(
-        cible: cible,
-        cibleId: cibleId,
-        motif: motif,
-        auteurId: moi.id,
-      );
-  messager.showSnackBar(const SnackBar(
-    content: Text('Merci. Le signalement sera vérifié par l\'équipe CampusLost.'),
-  ));
+  try {
+    await ref
+        .read(messageRepositoryFirebaseProvider)
+        .addSignalement(Signalement(cible: cible, cibleId: cibleId, motif: motif));
+    messager.showSnackBar(const SnackBar(
+      content: Text('Merci. Le signalement sera vérifié par l\'équipe CampusLost.'),
+    ));
+  } catch (e) {
+    messager.showSnackBar(SnackBar(content: Text(AuthRepository.messageErreur(e))));
+  }
 }
 
 /// Demande confirmation (retourne true si l'utilisateur accepte).
@@ -178,7 +181,7 @@ Future<void> confirmerDeconnexion(BuildContext context, WidgetRef ref) async {
   // On garde le routeur et le notifier avant les « await » :
   // l'écran peut disparaître pendant l'attente.
   final routeur = GoRouter.of(context);
-  final auth = ref.read(authProvider.notifier);
+  final auth = ref.read(authRepositoryProvider);
 
   final ok = await confirmer(
     context,
@@ -189,7 +192,7 @@ Future<void> confirmerDeconnexion(BuildContext context, WidgetRef ref) async {
   );
   if (!ok) return;
 
-  await auth.deconnecter();
+  await auth.signOut();
   // On vide la pile d'écrans : le bouton retour ne ramène pas à l'accueil
   routeur.go(Routes.bienvenue); // go : remplace toute la pile d'écrans
 }

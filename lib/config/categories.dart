@@ -9,7 +9,6 @@ class Categories {
     ['Lunettes', 'assets/images/objets/lunettes.png'],
     ['Portefeuilles', 'assets/images/objets/portefeuille.png'],
     ['Audio', 'assets/images/objets/ecouteurs.png'],
-    ['Fournitures', 'assets/images/objets/calculatrice.png'],
     ['Autres', 'assets/images/objets/autres.png'], // tout ce qui n'entre pas ailleurs
   ];
 
